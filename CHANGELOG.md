@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.1 — November 28, 2026
+
+- **Wireless fix:** the app no longer times out with "TV not found" after Windows has connected to the TV. Windows often reports a connected Miracast TV under an empty or EDID-style name (for example "SAMSUNG" or a model code) rather than the Win+K label saved in Settings. Exact-name matching is still tried first. When Cast itself confirmed the saved TV (the app selected it in Cast, or Cast shows it as connected), the one active wireless display is now accepted under its other name. No wireless display keeps waiting, and two or more are refused.
+- An already-connected TV is no longer clicked again in Cast, since that can disconnect it.
+- **Diagnostics:** while searching, the activity log records every change in the active display list (name, wired/wireless/internal, technology code and key), the device labels Cast lists, and when the fallback accepted a differently named TV.
+- Tests: 12 new checks for the Cast-confirmed fallback, connected-label reading and the log line.
+
 ## 3.0.0 — November 22, 2026
 
 The utility is now a complete TV app with a two-step flow: connect, then watch.

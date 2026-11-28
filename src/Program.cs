@@ -7,8 +7,8 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SamsungCONNECT")]
 [assembly: AssemblyDescription("Connect your laptop to a TV and launch streaming apps from a big-screen home")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.0.1.0")]
+[assembly: AssemblyFileVersion("3.0.1.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace SamsungCONNECT
