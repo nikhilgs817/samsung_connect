@@ -32,6 +32,40 @@ namespace SamsungCONNECT
             }
             return selected;
         }
+        // Windows often reports a connected Miracast TV with an empty or EDID-style name ("SAMSUNG", a model code)
+        // instead of the Win+K label the user saved. Exact-name matching stays the first path. Only when Cast itself
+        // confirmed the named TV (the app clicked it, or Cast shows it connected) is the one active wireless display
+        // accepted under another name. Zero wireless displays means keep waiting; more than one is refused.
+        internal static DisplayTarget SelectWireless(List<DisplayTarget> targets, string name, bool castConfirmed)
+        {
+            DisplayTarget named = Select(targets, name);
+            if (named != null || !castConfirmed || !ValidName(name)) return named;
+            DisplayTarget only = null;
+            foreach (DisplayTarget target in targets)
+            {
+                if (!target.Wireless) continue;
+                if (only != null) throw new InvalidOperationException("More than one wireless display is connected. Disconnect the others in Win+K and retry.");
+                only = target;
+            }
+            return only;
+        }
+        // Reads a Cast label or status text: "Connected" or a "Disconnect" button means the device is connected.
+        internal static bool SaysConnected(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return false;
+            if (label.IndexOf("not connected", StringComparison.OrdinalIgnoreCase) >= 0 || label.IndexOf("disconnected", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return label.IndexOf("connected", StringComparison.OrdinalIgnoreCase) >= 0 || label.IndexOf("disconnect", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        // One line for the activity log: what Windows reports for every active display.
+        internal static string Describe(List<DisplayTarget> targets)
+        {
+            if (targets == null || targets.Count == 0) return "Active displays: none";
+            List<string> parts = new List<string>();
+            foreach (DisplayTarget t in targets)
+                parts.Add("\"" + (string.IsNullOrEmpty(t.Name) ? "(no name)" : t.Name) + "\" " +
+                    (t.Internal ? "internal" : t.Wireless ? "wireless" : "wired") + ", technology " + t.Technology + ", key " + t.Key);
+            return "Active displays: " + string.Join(" | ", parts.ToArray());
+        }
         // HDMI (or USB-C/DisplayPort) TV: exactly one connected external display, and it must be wired.
         internal static DisplayTarget SelectWired(List<DisplayTarget> targets)
         {
@@ -71,6 +105,7 @@ namespace SamsungCONNECT
     sealed class DisplayTarget
     {
         internal string Name, Key;
+        internal uint Technology;
         internal bool Wireless, Internal;
         internal Native.PathInfo Path;
     }
@@ -103,6 +138,42 @@ namespace SamsungCONNECT
             }
             catch (ElementNotAvailableException) { }
             return false;
+        }
+        // True when the Cast pane shows the named TV as connected (its own label, or text/buttons inside it).
+        internal static bool ShowsConnected(string name)
+        {
+            AutomationElement pane = FindPane(); if (pane == null) return false;
+            try
+            {
+                foreach (AutomationElement item in pane.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                {
+                    if (!SafetyPolicy.Matches(item.Current.Name ?? "", name)) continue;
+                    if (SafetyPolicy.SaysConnected(item.Current.Name)) return true;
+                    foreach (AutomationElement child in item.FindAll(TreeScope.Descendants, Condition.TrueCondition))
+                        if (SafetyPolicy.SaysConnected(child.Current.Name)) return true;
+                }
+            }
+            catch (ElementNotAvailableException) { }
+            return false;
+        }
+        // Device labels Cast lists right now, for the activity log.
+        internal static List<string> Labels()
+        {
+            List<string> labels = new List<string>();
+            AutomationElement pane = FindPane(); if (pane == null) return labels;
+            try
+            {
+                AutomationElementCollection items = pane.FindAll(TreeScope.Descendants,
+                    new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+                foreach (AutomationElement item in items)
+                {
+                    string label = item.Current.Name ?? "";
+                    if (label.Length > 0 && labels.Count < 20) labels.Add(label.Length > 80 ? label.Substring(0, 80) : label);
+                }
+            }
+            catch (ElementNotAvailableException) { }
+            return labels;
         }
         static AutomationElement FindPane()
         {
@@ -204,7 +275,7 @@ namespace SamsungCONNECT
                     string key = target.Adapter.High + ":" + target.Adapter.Low + ":" + target.Id + ":" + name.DevicePath;
                     if (!seen.Add(key)) continue;
                     uint technology = name.Technology; // Base connector type, including Miracast (15).
-                    targets.Add(new DisplayTarget { Name = name.Name ?? "", Key = key, Wireless = technology == 15,
+                    targets.Add(new DisplayTarget { Name = name.Name ?? "", Key = key, Technology = technology, Wireless = technology == 15,
                         Internal = technology == 0x80000000 || technology == 6 || technology == 11 || technology == 13, Path = pathArray[i] });
                 }
                 return targets;
