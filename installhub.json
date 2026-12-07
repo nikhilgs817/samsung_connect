@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "apps": [
+    {
+      "id": "samsung-connect",
+      "name": "Samsung CONNECT",
+      "kind": "portable-exe",
+      "asset": "SamsungCONNECT.exe",
+      "checksums": "SHA256SUMS.txt",
+      "installDir": "%LOCALAPPDATA%\\Programs\\SamsungCONNECT",
+      "stop": { "processes": [{ "name": "SamsungCONNECT.exe", "pathUnder": "{installDir}" }], "askFirst": true },
+      "start": { "exe": "SamsungCONNECT.exe", "onlyIfWasRunning": true },
+      "health": { "file": "SamsungCONNECT.exe", "fileVersion": "{version}" }
+    }
+  ]
+}
