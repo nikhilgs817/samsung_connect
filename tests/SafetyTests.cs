@@ -48,6 +48,23 @@ namespace SamsungCONNECT
                 Check(SafetyPolicy.Select(new List<DisplayTarget> { laptop, wired }, "Samsung") == null, "Wired Samsung monitor cannot satisfy wireless TV verification");
                 Check(SafetyPolicy.Select(new List<DisplayTarget> { laptop, tv }, "Samsung") == tv, "A named wireless TV can be selected");
                 Check(Throws(delegate { SafetyPolicy.Select(new List<DisplayTarget> { tv, Target(tv.Name, "tv-duplicate", true, false) }, "Samsung"); }), "Two TVs with identical names are rejected");
+                // Wireless TV whose Windows display name differs from the saved Cast name
+                DisplayTarget edidTv = Target("SAMSUNG", "tv-edid", true, false);
+                DisplayTarget blankTv = Target("", "tv-blank", true, false);
+                string castName = "[TV] Samsung 7 Series (43)";
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, edidTv }, castName, false) == null, "Without Cast confirmation a differently named wireless display is not accepted");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, edidTv }, castName, true) == edidTv, "After Cast connects the named TV, the one wireless display is accepted under its EDID name");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, blankTv }, castName, true) == blankTv, "After Cast connects the named TV, an unnamed wireless display is accepted");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, wired }, castName, true) == null, "Cast confirmation never turns a wired monitor into the TV");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop }, castName, true) == null, "Cast confirmation with no wireless display keeps waiting");
+                Check(Throws(delegate { SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, edidTv, blankTv }, castName, true); }), "Cast confirmation with two wireless displays is refused");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, tv, other }, "Samsung", true) == tv, "An exact name match still wins over the fallback");
+                Check(SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, edidTv }, "  ", true) == null, "An invalid saved name never uses the fallback");
+                Check(SafetyPolicy.CanSwitch(new List<DisplayTarget> { laptop, edidTv }, SafetyPolicy.SelectWireless(new List<DisplayTarget> { laptop, edidTv }, castName, true)), "A Cast-confirmed TV can enter TV-only mode");
+                Check(SafetyPolicy.SaysConnected("Connected") && SafetyPolicy.SaysConnected("Disconnect") && SafetyPolicy.SaysConnected("[TV] Samsung, Connected"), "Cast connected labels are recognised");
+                Check(!SafetyPolicy.SaysConnected("Not connected") && !SafetyPolicy.SaysConnected("Disconnected") && !SafetyPolicy.SaysConnected("Connecting") && !SafetyPolicy.SaysConnected(null), "Cast labels that are not connected are rejected");
+                Check(SafetyPolicy.Describe(new List<DisplayTarget> { blankTv }).IndexOf("(no name)") >= 0 && SafetyPolicy.Describe(new List<DisplayTarget>()) == "Active displays: none", "Display log line names unnamed displays");
+
                 Check(SafetyPolicy.CanSwitch(new List<DisplayTarget> { laptop, tv }, tv), "Verified TV and internal panel permit switching");
                 Check(!SafetyPolicy.CanSwitch(new List<DisplayTarget> { laptop, tv, wired }, tv), "Another external monitor blocks switching");
                 Check(!SafetyPolicy.CanSwitch(new List<DisplayTarget> { laptop, tv, other }, tv), "Another wireless display blocks switching");
@@ -109,7 +126,7 @@ namespace SamsungCONNECT
                 Check(live.Count > 0, "Read-only active display enumeration succeeds on this PC");
                 List<DisplayTarget> connected = Native.GetConnectedTargets();
                 Check(connected.Count >= live.Count, "Read-only connected display enumeration succeeds on this PC");
-                foreach (DisplayTarget t in connected) Console.WriteLine("  display: " + (t.Name.Length > 0 ? t.Name : "(unnamed)") + (t.Internal ? " [internal]" : t.Wireless ? " [wireless]" : " [wired]"));
+                foreach (DisplayTarget t in connected) Console.WriteLine("  display: " + (t.Name.Length > 0 ? t.Name : "(unnamed)") + (t.Internal ? " [internal]" : t.Wireless ? " [wireless]" : " [wired]") + " technology " + t.Technology);
                 Console.WriteLine("Read-only audio enumeration completed. TV audio present: " + Native.HasTvAudio("Samsung"));
 
                 Screenshots(outDir);

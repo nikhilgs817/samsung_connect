@@ -147,24 +147,39 @@ namespace SamsungCONNECT
         void WirelessFlow(string name, CancellationTokenSource current)
         {
             CancellationToken token = current.Token;
-            bool switched = false;
+            bool switched = false, castConfirmed = false;
+            string lastSeen = null;
             try
             {
-                DisplayTarget target = SafetyPolicy.Select(Native.GetTargets(), name);
+                DisplayTarget target = SafetyPolicy.Select(Look(ref lastSeen), name);
                 if (target == null)
                 {
                     Native.OpenCast();
                     Stopwatch find = Stopwatch.StartNew();
-                    bool clicked = false;
+                    bool clicked = false, listed = false;
                     while (find.ElapsedMilliseconds < 60000)
                     {
                         token.ThrowIfCancellationRequested();
-                        target = SafetyPolicy.Select(Native.GetTargets(), name);
+                        target = SafetyPolicy.SelectWireless(Look(ref lastSeen), name, castConfirmed);
                         if (target != null) break;
-                        if (!clicked && CastAutomation.TryConnect(name))
+                        // Already connected (for example through Win+K): don't click it again, that can disconnect it.
+                        if (!castConfirmed && CastAutomation.ShowsConnected(name))
                         {
-                            clicked = true;
+                            castConfirmed = true;
+                            Log("Cast shows \"" + name + "\" as connected.");
+                            continue;
+                        }
+                        if (!clicked && !castConfirmed && CastAutomation.TryConnect(name))
+                        {
+                            clicked = true; castConfirmed = true;
+                            Log("Selected \"" + name + "\" in Cast.");
                             Report("Allow the connection on your TV", "Accept the prompt on the TV with its remote. Waiting for Windows to report the TV.", 2, false);
+                        }
+                        if (!clicked && !listed && find.ElapsedMilliseconds > 4000)
+                        {
+                            listed = true;
+                            List<string> labels = CastAutomation.Labels();
+                            Log(labels.Count == 0 ? "Cast pane not found or empty." : "Cast lists: " + string.Join(" | ", labels.ToArray()));
                         }
                         Pause(token, 1000);
                     }
@@ -174,12 +189,17 @@ namespace SamsungCONNECT
                         Stopwatch wait = Stopwatch.StartNew();
                         while (wait.ElapsedMilliseconds < 90000 && target == null)
                         {
-                            Pause(token, 1500); target = SafetyPolicy.Select(Native.GetTargets(), name);
+                            Pause(token, 1500);
+                            if (!castConfirmed && CastAutomation.ShowsConnected(name)) { castConfirmed = true; Log("Cast shows \"" + name + "\" as connected."); }
+                            target = SafetyPolicy.SelectWireless(Look(ref lastSeen), name, castConfirmed);
                         }
                     }
-                    if (target == null) throw new InvalidOperationException("The TV \"" + name + "\" was not found. Check the prompt on the TV, the TV name in Settings, and Win+K.");
+                    if (target == null) throw new InvalidOperationException("The TV \"" + name + "\" was not found. Check the prompt on the TV, the TV name in Settings, and Win+K. The activity log lists what Windows reported.");
                 }
-                Report("TV found", target.Name + " is connected. Checking for TV sound (up to 15 seconds).", 2, false);
+                if (!SafetyPolicy.Matches(target.Name, name))
+                    Log("Windows calls the connected TV \"" + (target.Name.Length > 0 ? target.Name : "(no name)") + "\". Accepted because Cast connected \"" + name + "\" and it is the only wireless display.");
+                string tvLabel = target.Name.Length > 0 ? target.Name : name;
+                Report("TV found", tvLabel + " is connected. Checking for TV sound (up to 15 seconds).", 2, false);
                 bool audio = Native.HasTvAudio(name);
                 Stopwatch audioWait = Stopwatch.StartNew();
                 while (!audio && audioWait.ElapsedMilliseconds < 15000) { Pause(token, 1000); audio = Native.HasTvAudio(name); }
@@ -188,7 +208,7 @@ namespace SamsungCONNECT
                 {
                     token.ThrowIfCancellationRequested();
                     List<DisplayTarget> targets = Native.GetTargets();
-                    DisplayTarget fresh = SafetyPolicy.Select(targets, name);
+                    DisplayTarget fresh = SafetyPolicy.SelectWireless(targets, name, castConfirmed);
                     if (fresh == null || fresh.Key != target.Key || !SafetyPolicy.CanSwitch(targets, fresh))
                         throw new InvalidOperationException("The display changed, or another monitor is plugged in. Unplug other monitors and retry.");
                     switched = true; activeKey = fresh.Key; tvMode = true; misses = 0;
@@ -201,7 +221,7 @@ namespace SamsungCONNECT
                     if (SafetyPolicy.IsOnlyTv(Native.GetTargets(), activeKey)) { verified = true; break; }
                 }
                 if (!verified) throw new InvalidOperationException("Windows did not confirm the TV-only layout. Back to the laptop.");
-                activeLabel = "On TV · Wireless · " + target.Name;
+                activeLabel = "On TV · Wireless · " + tvLabel;
                 ConfirmKeep(token);
                 Kept("Wireless", audio ? null : "If sound plays on the laptop, pick the TV in Windows sound settings.");
             }
@@ -212,6 +232,15 @@ namespace SamsungCONNECT
                 Report("Connection needs attention", ex.Message, 0, true); Notify("Connection needs attention", ex.Message);
             }
             finally { Finish(current); }
+        }
+
+        // Reads the active displays and logs them whenever the list changes, so a failed search can be diagnosed.
+        List<DisplayTarget> Look(ref string lastSeen)
+        {
+            List<DisplayTarget> targets = Native.GetTargets();
+            string seen = SafetyPolicy.Describe(targets);
+            if (seen != lastSeen) { lastSeen = seen; ActivityLog.Write(seen); }
+            return targets;
         }
 
         void HdmiFlow(CancellationTokenSource current)
